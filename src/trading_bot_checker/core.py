@@ -11,7 +11,7 @@ import re
 import sys
 import tokenize
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
-__version__ = '1.2.0'
+__version__ = '1.2.1'
 LOW_CONF = 'Possible issue, check manually: '
 CONFIDENCE_NOTE = 'A critical FAIL is reported only for a high-confidence pattern; weaker matches are reported as WARN (possible issue, check manually).'
 NO_LIVE_NOTE = 'No live order code found; is this a backtester?'
@@ -21,7 +21,7 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_EVIDENCE = 3
 CHECKER_URL = 'https://0dtebot.com/guides/trading-bot-safety-checker'
 DISCLAIMER = 'Quick scan: static pattern check, can miss things or flag false alarms.'
-FOOTER = ['Fix it yourself with your AI: 0DTE Bot Repair Kit ($49) — https://0dtebot.com/bot-repair', 'Or switch to a bot that already passes these checks: 0DTE Bot ($199) — https://0dtebot.com/']
+FOOTER = ['Fix it yourself with your AI: 0DTE Bot Repair Kit ($49) — https://0dtebot.com/trading-bot-repair-kit']
 PASS, WARN, FAIL, UNKNOWN, NA = ('PASS', 'WARN', 'FAIL', 'UNKNOWN', 'N/A')
 LABEL = {PASS: 'looks OK', WARN: 'check this', FAIL: 'likely gap', UNKNOWN: "couldn't verify, check manually", NA: 'does not apply to this bot'}
 SEV_ORDER = {'critical': 0, 'high': 1, 'medium': 2}
