@@ -1,5 +1,7 @@
 # Trading Bot Checker
 
+[![PyPI](https://img.shields.io/pypi/v/trading-bot-checker)](https://pypi.org/project/trading-bot-checker/) [![Tests](https://github.com/0dtebot/trading-bot-checker/actions/workflows/tests.yml/badge.svg)](https://github.com/0dtebot/trading-bot-checker/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Offline safety scan for **your own Python trading bot**. It reads your code (it never runs it, imports it or sends it anywhere) and flags the failures that leave positions open or send orders twice:
 
 - exits marked "closed" before the broker confirms the fill
@@ -10,7 +12,7 @@ Offline safety scan for **your own Python trading bot**. It reads your code (it 
 - `except: pass` around order calls and broker reads
 - restarts that don't reconcile with the broker, retries without backoff, alerts that only go to a log file
 
-You never send anyone your code: not to check it, not to fix it. Everything runs on your computer.
+You never send us or anyone else your code: the scan runs entirely on your computer, offline.
 
 It is not a scam checker and it does not judge your strategy.
 
@@ -20,6 +22,8 @@ It is not a scam checker and it does not judge your strategy.
 pip install trading-bot-checker
 trading-bot-checker path/to/your/bot
 ```
+
+Try it on the deliberately broken example in this repo: `trading-bot-checker examples/broken_bot`.
 
 You get each check as FAIL / WARN / PASS / UNKNOWN / N/A with file and line, a safety score, and a Markdown report (`trading_bot_check_report.md`).
 
@@ -50,7 +54,11 @@ There is also an in-browser version (your code stays on your computer): https://
 
 ## What it checks
 
-23 checks are automated: 18 of the 26 safety questions, plus 5 extra checks (errors swallowed silently, and 4 for options held for more than a day: expiration, early assignment, adjusted contracts, overnight reconcile). The other 8 questions can't be judged from static code and are listed for you to answer by hand. Critical checks: broker failure at startup, restart reconciliation, exit fill confirmation, empty position reads, independent flat check, half days, alerts. It is tuned for options bots (0DTE and multi-day) on Alpaca, Interactive Brokers, Tradier, Schwab, Webull, tastytrade and TradeStation, and works on other Python bots with reduced coverage.
+23 checks are automated: 18 of the 26 safety questions, plus 5 extra checks (errors swallowed silently, and 4 for options held for more than a day: expiration, early assignment, adjusted contracts, overnight reconcile). The other 8 questions can't be judged from static code and are listed for you to answer by hand. Critical checks: broker failure at startup, restart reconciliation, exit fill confirmation, empty position reads, independent flat check, half days, alerts. It is tuned for options bots (0DTE and multi-day) and recognizes the broker libraries of 7 brokers (Alpaca, Interactive Brokers, Tradier, Schwab, Webull, tastytrade, TradeStation); it works on other Python bots with reduced coverage.
+
+## How accurate is it?
+
+We tested it blind on public options bots it had never seen and published the results, including the weak checks: https://0dtebot.com/trading-bot-checker-accuracy . Treat a FAIL other than alerts and client order IDs as "worth checking", not as proof.
 
 ## Limits
 
