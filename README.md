@@ -10,6 +10,8 @@ Offline safety scan for **your own Python trading bot**. It reads your code (it 
 - `except: pass` around order calls and broker reads
 - restarts that don't reconcile with the broker, retries without backoff, alerts that only go to a log file
 
+You never send anyone your code: not to check it, not to fix it. Everything runs on your computer.
+
 It is not a scam checker and it does not judge your strategy.
 
 ## Install and run
