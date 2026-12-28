@@ -11,10 +11,11 @@ import re
 import sys
 import tokenize
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
-__version__ = '1.2.1'
+__version__ = '1.3.0'
 LOW_CONF = 'Possible issue, check manually: '
 CONFIDENCE_NOTE = 'A critical FAIL is reported only for a high-confidence pattern; weaker matches are reported as WARN (possible issue, check manually).'
 NO_LIVE_NOTE = 'No live order code found; is this a backtester?'
+NO_ORDER_NOTE = 'No order-sending code to a real broker was found (only data, alerts, simulated or stub brokers), so likely gaps are shown as possible issues.'
 LIVE_CHECKS = {'broker-start', 'restart', 'client-ids', 'exit-confirm', 'phantom', 'flat-check', 'half-days', 'alerts', 'watchdog', 'kill', 'dry-run', 'overnight-reconcile', 'expiry-mgmt', 'assignment'}
 NONLIVE_PATH_RE = re.compile('(?i)(^|/)(backtests?|backtesting|research|notebooks?|replays?|analysis|benchmarks?|infra|infrastructure|cdk|terraform|pulumi|docs?|examples?|samples?)(/|$)|(^|/)scripts/(aws|gcp|azure|deploy)(/|$)|(^|/|_)(backtest|backtesting|replay|research|analysis|shadow|simulat|notebook|walk_?forward)\\w*\\.py$|_bt\\.py$|\\.ipynb$')
 MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -31,16 +32,18 @@ STATUS_CREDIT = {PASS: 1.0, WARN: 0.5, UNKNOWN: 0.5, FAIL: 0.0}
 CHECKS = [('broker-start', 1, 'Broker failure at startup stops the bot', 'critical', 'A bot that keeps running without a working broker looks alive, but every exit it tries is skipped.', ''), ('restart', 3, 'Restarts reconcile with the broker', 'critical', 'A bot that restarts mid-trade with an empty memory stops managing the position it still holds.', ''), ('client-ids', 4, 'Unique client order IDs prevent duplicates', 'high', 'Without a client order ID, a retry or a restart after a crash can send the same order twice.', ''), ('exit-confirm', 5, 'Exits stay open until the broker confirms the fill', 'critical', 'An order the broker accepted is not an order that filled; marking it closed early can leave a position open.', ''), ('backoff', 7, 'Retries back off instead of storming', 'high', 'Tight retry loops after one error can get the account throttled (HTTP 429) right when an exit must go through.', ''), ('phantom', 10, 'Empty position reads never close a position', 'critical', 'A failed or empty positions read is not proof you are flat; treating it as flat stops position management.', ''), ('flat-check', 12, 'An independent "am I flat?" check before the close', 'critical', "If the bot's records say flat but the broker still holds a 0DTE position, nothing else will notice in time.", ''), ('half-days', 14, 'Half days (1:00 PM ET close) are handled', 'critical', 'A hard-coded 3:45 PM exit is still holding on a half day, when the market closes at 1:00 PM ET.', ''), ('calendar-end', 15, 'A calendar that runs out is an error', 'high', 'A hand-typed holiday list or calendar file that ends on Dec 31 makes the bot guess on the first day of January.', ''), ('clock', 17, 'Clock, time zone and DST are right', 'high', 'Market-time math done in naive server time shifts the whole schedule by an hour after a DST change.', ''), ('watchdog', 19, 'A watchdog runs outside the bot', 'high', 'A bot frozen inside a network call does not crash, so nothing restarts it and nothing alerts.', ''), ('alerts', 20, 'Alerts reach a person', 'critical', '"EXIT FAILED" in a log file at 3:50 PM helps nobody; alerts must reach a phone or chat within minutes.', ''), ('disk', 21, 'Disk space is watched', 'medium', 'Unrotated logs fill the disk; logging stops first, then the bot cannot save its state.', ''), ('secrets', 22, 'No secrets in the logs', 'medium', 'Keys in source files or log lines get shared by accident (git pushes, pasted logs, error dumps).', ''), ('config', 23, 'The running settings are the tested settings', 'medium', 'A setting changed while debugging and never changed back runs for weeks unnoticed.', ''), ('kill', 24, 'A daily loss limit and a kill switch', 'high', 'A bug that re-enters after every exit keeps going until a person notices, unless something blocks entries.', ''), ('dry-run', 25, 'New versions start in dry-run mode', 'medium', 'A new version that goes straight to real orders turns its first simple bug into a real trade.', ''), ('mock-tests', 26, 'Mock-broker tests cover these failures', 'high', 'These failures are rare, so without tests the first time the code meets one is with real money.', ''), ('swallowed-errors', 0, 'Errors are never swallowed silently', 'high', 'A bare `except: pass` hides the one error that mattered, such as a failed exit or a failed positions read.', ''), ('expiry-mgmt', 0, 'Options are closed or rolled before expiration day', 'high', "A multi-day option left to expire can be exercised, assigned or expire worthless outside the bot's plan.", ''), ('assignment', 0, 'Early assignment is detected', 'high', 'A short option can be assigned early (often the day before an ex-dividend date); shares appear in the account and a bot that only looks at options never notices.', ''), ('adjusted-contracts', 0, 'Adjusted contracts after splits are recognised', 'medium', 'After a split or special dividend, contracts get a new symbol and a non-standard deliverable; a fixed x100 multiplier then gives wrong sizes and P&L.', ''), ('overnight-reconcile', 0, 'Overnight positions are reconciled each morning', 'high', "A position held overnight can change while the bot is not watching (assignment, a manual close, a broker adjustment); trading on yesterday's state is trading blind.", '')]
 CHECK_META = {c[0]: c for c in CHECKS}
 FAIL_PRECISION_MIN = 0.9
-CHECK_CONFIDENCE = {'broker-start': (0.5, 2, False), 'restart': (1.0, 2, False), 'exit-confirm': (1.0, 4, True), 'half-days': (1.0, 7, True), 'flat-check': (1.0, 12, True), 'phantom': (1.0, 3, True), 'swallowed-errors': (0.91, 11, True), 'alerts': (1.0, 9, True)}
+CHECK_CONFIDENCE = {'broker-start': (0.5, 2, False), 'restart': (1.0, 2, False), 'exit-confirm': (0.43, 7, False), 'half-days': (0.83, 6, False), 'flat-check': (0.76, 21, False), 'phantom': (0.14, 14, False), 'swallowed-errors': (0.38, 26, False), 'alerts': (0.93, 14, True), 'calendar-end': (0.29, 17, False), 'backoff': (0.0, 2, False), 'clock': (0.67, 3, False)}
 ABSENCE_CHECKS = {'watchdog', 'config', 'disk', 'kill', 'dry-run', 'mock-tests', 'expiry-mgmt', 'overnight-reconcile', 'assignment'}
 OPTIONS_KINDS = ('options_same_day', 'options_multi_day')
 NON_OPTIONS_NOTE = 'This checker is built for options trading bots; results for other bots are limited.'
 
-def gate(cid: str, status: str, evidence: List[dict], note: str, kind: str) -> Tuple[str, str, bool]:
+def gate(cid: str, status: str, evidence: List[dict], note: str, kind: str, order_gate: str='') -> Tuple[str, str, bool]:
     if status != FAIL:
         return (status, note, False)
     why = ''
-    if kind not in OPTIONS_KINDS:
+    if order_gate:
+        why = order_gate
+    elif kind not in OPTIONS_KINDS:
         why = 'not an options bot, so findings are shown as possible issues'
     elif cid in CHECK_CONFIDENCE:
         if not CHECK_CONFIDENCE[cid][2]:
@@ -244,6 +247,26 @@ POSNAME_RE = re.compile('(?i)pos(ition)?s?\\b|pos_|position|holding')
 
 def is_nonlive(rel: str) -> bool:
     return bool(NONLIVE_PATH_RE.search(rel))
+SIM_CLASS_RE = re.compile('^(Sim|Simulated|Simulation|Fake|Mock|Dummy|Stub|Backtest|Replay|Null|Noop|SIM|FAKE|MOCK)(?=[A-Z_0-9]|$)|^\\w*(Sim|Simulated|Fake|Mock|Dummy|Stub|Backtest)(Broker|Venue|Client|Exchange|Executor|Account)$')
+SIM_FILE_RE = re.compile('(?i)(^|/)(sim|simulator|simulated|fake|mock|dummy|stub)(_(broker|venue|client|exchange|executor|account|fills?))?\\.py$|(^|/)(fake|mock|sim)_?brokers?/')
+
+def _is_stub_body(fn: ast.AST) -> bool:
+    body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    if not body:
+        return True
+    for s in body:
+        if isinstance(s, ast.Pass) or (isinstance(s, ast.Return) and (s.value is None or (isinstance(s.value, ast.Constant) and s.value.value is None))):
+            continue
+        if isinstance(s, ast.Raise) and s.exc is not None and ('NotImplementedError' in ' '.join(names_in(s.exc))):
+            continue
+        return False
+    return True
+
+def _class_is_stub(cls: ast.ClassDef) -> bool:
+    for fn in cls.body:
+        if isinstance(fn, ast.FunctionDef) and fn.name == '__init__':
+            return any((isinstance(s, ast.Raise) and s.exc is not None and ('NotImplementedError' in ' '.join(names_in(s.exc))) for s in fn.body))
+    return False
 
 class Ctx:
 
@@ -272,8 +295,11 @@ class Ctx:
         self.order_text = self.grep('(?i)/orders\\b|\\bplace_?order|submit_?order')
         self.has_orders = bool(self.submit_calls) or bool(self.order_text)
         self._spans()
+        self._stub_names = self._sim_or_stub_defs()
         self.live_orders = self._live_orders()
         self.no_live_orders = bool(self.brokers) and (not self.live_orders)
+        self.no_order_code = not self.brokers and bool(self.sources) and (not self._real_order_code())
+        self.order_gate = 'no real order-sending code was found, so this is shown as a possible issue' if self.no_live_orders or self.no_order_code else ''
         self._profile()
 
     def _spans(self):
@@ -323,17 +349,44 @@ class Ctx:
                 return False
         return True
 
+    def _sim_or_stub_defs(self) -> set:
+        real, fake = (set(), set())
+        for sf in self.sources:
+            if sf.tree is None:
+                continue
+            for cls in [n for n in ast.walk(sf.tree) if isinstance(n, ast.ClassDef)]:
+                sim_cls = bool(SIM_CLASS_RE.search(cls.name)) or _class_is_stub(cls) or any((dotted(b) in ('Protocol', 'typing.Protocol', 'ABC', 'abc.ABC') for b in cls.bases))
+                for fn in cls.body:
+                    if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and (SUBMIT_RE.match(fn.name) or re.match('(?i)^(submit|place_\\w+)$', fn.name)):
+                        (fake if sim_cls or _is_stub_body(fn) else real).add(fn.name)
+        return fake - real
+
+    def _in_sim_class(self, rel: str, line: int) -> bool:
+        return any((s[3] == 'class' and SIM_CLASS_RE.search(s[2]) for s in self._chain(rel, line)))
+
     def _live_orders(self) -> bool:
         for sf, n in self.submit_calls:
+            if call_name(n) in self._stub_names or self._in_sim_class(sf.rel, n.lineno) or SIM_FILE_RE.search(sf.rel):
+                continue
             if self.reachable_line(sf.rel, n.lineno):
                 return True
         for e in self.order_text:
             if e['snippet'].lstrip().startswith(('def ', 'async def ')):
                 continue
+            if self._in_sim_class(e['file'], e['line']) or SIM_FILE_RE.search(e['file']):
+                continue
+            if any((re.search('\\b%s\\b' % re.escape(nm), e['snippet']) for nm in self._stub_names)) and (not re.search('(?i)/orders\\b', e['snippet'])):
+                continue
             sf = next((s for s in self.sources if s.rel == e['file']), None)
             if sf is None or sf.tree is None or self.reachable_line(e['file'], e['line']):
                 return True
         return False
+
+    def _real_order_code(self) -> bool:
+        for sf, n in self.submit_calls:
+            if not (call_name(n) in self._stub_names or self._in_sim_class(sf.rel, n.lineno) or SIM_FILE_RE.search(sf.rel)):
+                return True
+        return any((not (e['snippet'].lstrip().startswith(('def ', 'async def ')) or self._in_sim_class(e['file'], e['line']) or SIM_FILE_RE.search(e['file'])) for e in self.order_text))
 
     def _profile(self):
         self.options_ev = self.grep('(?i)\\boptions?_?(chain|contract|order|symbol|quote|leg)|\\bstrike\\b|\\bexpir(y|ation|ations)\\b|\\boccs?_?symbol|\\bOCC\\b|OptionContract|right\\s*=\\s*[\'\\"][CP][\'\\"]|secType\\s*=\\s*[\'\\"](OPT|FOP)[\'\\"]|[\'\\"][A-Z]{1,6}\\d{6}[CP]\\d{8}[\'\\"]|\\bput_?call\\b|\\bcall_or_put\\b|\\bdte\\b')
@@ -368,6 +421,8 @@ class Ctx:
     def not_applicable(self, cid: str) -> str:
         scope = SCOPE.get(cid)
         if scope == 'same-day':
+            if cid == 'half-days' and self.bot_kind == 'stock' and self.eod_exit_ev:
+                return ''
             if self.bot_kind in ('stock', 'crypto'):
                 return 'No options trading detected (%s bot), so the same-day-expiry exit checks do not apply.' % self.bot_kind
             if self.is_options and self.strong_multi_ev and (not self.is_0dte):
@@ -922,6 +977,8 @@ def d_client_ids(ctx: Ctx):
             sent += [(sf.ev(n.lineno), 'opaque') for a in n.args.args + n.args.kwonlyargs if re.match(name_re, a.arg)]
         if isinstance(n, ast.Call) and re.match('(?i)^_?(make|new|gen|generate|build|next|create)_?(client_?order_?id|client_?id|cid|coid|order_?ref)$', call_name(n)):
             sent.append((sf.ev(n.lineno), 'unique'))
+        if isinstance(n, ast.Call) and call_name(n) == 'placeOrder' and (len(n.args) >= 3):
+            sent.append((sf.ev(n.lineno), _cid_value_kind(n.args[0]) if not isinstance(n.args[0], ast.Constant) else 'constant'))
         for key, val in pairs:
             if re.match(name_re, key) and (not _is_read_of_cid(val)) and (not (isinstance(val, ast.Constant) and val.value is None)):
                 sent.append((sf.ev(getattr(n, 'lineno', 1) or 1), _cid_value_kind(val)))
@@ -931,7 +988,8 @@ def d_client_ids(ctx: Ctx):
         if found:
             return result(PASS, found)
     if not sent:
-        return result(FAIL, [sf.ev(n.lineno) for sf, n in ctx.submit_calls], 'Orders are sent but no client order ID is passed with them.')
+        real = [sf.ev(n.lineno) for sf, n in ctx.submit_calls if not (call_name(n) in ctx._stub_names or ctx._in_sim_class(sf.rel, n.lineno) or SIM_FILE_RE.search(sf.rel))]
+        return result(FAIL, real or [sf.ev(n.lineno) for sf, n in ctx.submit_calls], 'Orders are sent but no client order ID is passed with them.')
     kinds = {k for _, k in sent}
     if 'constant' in kinds and 'unique' not in kinds and ('opaque' not in kinds):
         return result(FAIL, [e for e, k in sent if k == 'constant'], 'A client order ID is sent, but it is a fixed value, so it is the same on every order and cannot tell a retry from a new order.')
@@ -1293,6 +1351,8 @@ def d_phantom(ctx: Ctx):
     if ctx.posread_calls:
         return result(PASS, [sf.ev(n.lineno) for sf, n in ctx.posread_calls][:1], "No 'empty read = closed' pattern found (static check only).")
     return result(UNKNOWN, [], 'No positions read recognised.')
+STARTUP_FN_RE = re.compile('(?i)^(__init__|_?(start|startup|setup|initiali[sz]e|init|boot|bootstrap|warm_?up|on_?start|connect)|\\w*(recover|restore|rehydrate|resume|startup|on_start|load_state|initial_sync|at_start)\\w*)$')
+RECON_FN_RE = re.compile('(?i)audit|reconcil|compare|verify|desync|mismatch|drift|orphan|untracked|external')
 
 def d_flat_check(ctx: Ctx):
     pat = '(?i)exit_?guard|flat_?check|am_?i_?flat|is_?flat|assert_?flat|verify_?flat|ensure_?flat|check_?flat|not_?flat|eod_?guard|confirm_?flat|still_?open_?check|flatten_?check'
@@ -1324,6 +1384,9 @@ def d_flat_check(ctx: Ctx):
         return result(PASS, backup, 'A separately scheduled job flattens before the close (outside the main loop); make sure it re-reads broker positions and alerts a person if anything is left.')
     if ev:
         return result(PASS, ev, "A flat check exists; make sure it asks the broker, not the bot's own state, and that it runs separately from the main loop.")
+    eod_read = [sf.ev(fn.lineno, 'end-of-day exit reads broker positions') for sf, fn in ctx.funcs() if EOD_FN_RE.search(fn.name) and reads_broker(fn)]
+    if eod_read:
+        return result(PASS, eod_read, "The end-of-day exit reads the broker's positions itself; make sure it runs separately from the main loop and alerts a person if anything is left.")
     if gates and (not ctx.has_orders):
         return result(UNKNOWN, gates, 'No order code recognised.')
     if not ctx.has_orders:
@@ -1333,7 +1396,28 @@ def d_flat_check(ctx: Ctx):
         return result(WARN, recon, 'No dedicated "am I flat?" guard, but the bot compares broker positions with its own records and handles positions it does not track; make sure that comparison also runs 10-15 minutes before the close and alerts a person.')
     if gates:
         return result(WARN, gates, "A function is named like a flat check, but it does not read broker positions or orders itself (looks like an entry gate on the bot's own state); an exit guard must ask the broker after the exits and alert a person.")
-    return result(FAIL, [], 'No separate end-of-day "am I flat?" check against the broker was found.')
+
+    def pos_direct(node: ast.AST) -> bool:
+        return any((isinstance(c, ast.Call) and POSREAD_RE.match(call_name(c)) and (call_name(c) not in defined) or (isinstance(c, ast.Call) and re.search('(?i)broker|client|api|\\bib\\b|session|gateway', dotted(c.func)) and re.search('(?i)position|portfolio|holding', call_name(c))) or (isinstance(c, ast.Constant) and isinstance(c.value, str) and ('/positions' in c.value or c.value == 'positions')) for c in ast.walk(node)))
+
+    def pos_read(node: ast.AST) -> bool:
+        if pos_direct(node):
+            return True
+        return any((isinstance(c, ast.Call) and call_name(c) in defined and (defined[call_name(c)] is not node) and re.search('(?i)position|portfolio|holding', call_name(c)) and pos_direct(defined[call_name(c)]) for c in ast.walk(node)))
+    periodic = []
+    for sf, fn in ctx.funcs():
+        if STARTUP_FN_RE.match(fn.name) or not pos_read(fn):
+            continue
+        if not (RECON_FN_RE.search(fn.name) or any((isinstance(c, ast.Call) and RECON_FN_RE.search(call_name(c)) and any((pos_read(a) for a in c.args)) for c in ast.walk(fn)))):
+            continue
+        callers = [ctx.enclosing_fn(r, ln) for r, ln in ctx.refs.get(fn.name, []) if not (r == sf.rel and fn.lineno <= ln <= (getattr(fn, 'end_lineno', fn.lineno) or fn.lineno))]
+        names = [c[2] for c in callers if c]
+        if names and all((STARTUP_FN_RE.match(x) for x in names)):
+            continue
+        periodic.append(sf.ev(fn.lineno, 'broker positions read during the session'))
+    if periodic:
+        return result(WARN, periodic, 'No dedicated "am I flat?" guard was found, but broker positions are read during the session (not only at startup); check that one such read runs shortly before the close.')
+    return result(FAIL, [], 'No separate end-of-day "am I flat?" check against the broker was found (broker positions are read only at startup, or never).')
 HARD_CLOSE_RES = ['\\b(?:dt_?|d)?time\\(\\s*(?:hour\\s*=\\s*)?(1[456])\\s*,\\s*(?:minute\\s*=\\s*)?(\\d{1,2})', '[\'\\"](1[456]):([0-5]\\d)(?::\\d\\d)?[\'\\"]', '\\b(?:hour\\s*=\\s*)(1[456])\\s*,\\s*minute\\s*=\\s*(\\d{1,2})', '[\'\\"]0?([34]):([0-5]\\d)\\s*(?:pm|PM)[\'\\"]', '\\.hour\\s*(?:>=|==|>)\\s*(1[56])\\b()', '\\b(1[456])\\s*\\*\\s*60\\s*\\+\\s*([0-5]?\\d)\\b']
 NONLIVE_RE = re.compile('(?i)(^|/)(backtests?|backtesting|research|notebooks?|examples?|samples?|docs?|benchmarks?)(/|$)|synthetic|simulat|backtest|_bt\\.py$')
 
@@ -1390,7 +1474,7 @@ def _lead_from_close(ctx: Ctx) -> Tuple[List[dict], set]:
 
 def d_half_days(ctx: Ctx):
     hard = d_half_days_hard(ctx)
-    cal = [e for e in ctx.grep('exchange_calendars|pandas_market_calendars|trading_calendars|market_calendar|get_calendar\\(|GetCalendarRequest|get_clock\\(|next_close|markets/calendar|markets/clock|liquidHours|tradingHours|is_early_close|\\.calendar\\(|/v\\d/calendar|(?i:(market|session)_?close\\w*\\s*=\\s*[^\\n]*(calendar|clock|schedule|get_|\\.close\\b))|early_closes|holidays\\.NYSE|NYSE\\w*Calendar')]
+    cal = [e for e in ctx.grep('exchange_calendars|pandas_market_calendars|trading_calendars|market_calendar|get_calendar\\(|GetCalendarRequest|get_clock\\(|next_close|markets/calendar|markets/clock|liquidHours|tradingHours|is_early_close|\\.calendar\\(|/v\\d/calendar|/v\\d/clock|get_market_hours|markets/hours|market_hours\\(|(?i:(market|session)_?close\\w*\\s*=\\s*[^\\n]*(calendar|clock|schedule|get_|\\.close\\b))|early_closes|holidays\\.NYSE|NYSE\\w*Calendar')]
     custom = ctx.grep('(?i)half_?days?|early_?close|short_?day|\\btime\\(\\s*13\\s*,\\s*0\\s*\\)|[\'\\"]13:00')
     weekend = ctx.grep('weekday\\(\\)\\s*(>=|>|in|==)\\s*|isoweekday\\(\\)\\s*(>=|>|in)')
     good = cal + custom
@@ -1410,7 +1494,7 @@ def d_half_days(ctx: Ctx):
             return result(FAIL, exit_hard + weekend, 'Close times are hard-coded and no exchange calendar or half-day handling was found.')
         return result(WARN, hard + weekend, LOW_CONF + 'fixed afternoon times are hard-coded and no exchange calendar was found; check whether any exit depends on them.')
     if weekend and (not good):
-        return result(FAIL, weekend, 'Only a weekend check was found; holidays and half days are not handled.')
+        return result(WARN, weekend, LOW_CONF + 'only a weekend check was found; holidays and half days may not be handled.')
     if exit_hard and good:
         return result(WARN, exit_hard + good[:1], 'A calendar is used, but exit/close times are also hard-coded; check they are fallbacks or offsets from the calendar close.')
     if hard and good:
@@ -1418,17 +1502,52 @@ def d_half_days(ctx: Ctx):
     if good:
         return result(PASS, good)
     return result(UNKNOWN, [], 'No market-hours code recognised.')
+DISPLAY_FILE_RE = re.compile('(?i)(^|/)(pages?|ui|web|static|site|frontend|dashboards?|reports?)(/|$)|(^|/|_)(dashboard|report|build_\\w+|page)\\w*\\.py$')
+
+def _date_literal(e: ast.AST) -> str:
+    if isinstance(e, ast.Constant) and isinstance(e.value, str):
+        m = re.fullmatch('20\\d\\d-(\\d\\d-\\d\\d)', e.value.strip())
+        return m.group(1) if m else ''
+    if isinstance(e, ast.Call) and call_name(e) == 'date' and (len(e.args) == 3) and all((isinstance(a, ast.Constant) and isinstance(a.value, int) for a in e.args)) and (2000 <= e.args[0].value < 2100):
+        return '%02d-%02d' % (e.args[1].value, e.args[2].value)
+    return ''
+
+def _typed_date_lists(sf: SourceFile) -> List[dict]:
+    if sf.tree is None:
+        dates = list(re.finditer('[\'\\"]20\\d\\d-\\d\\d-\\d\\d[\'\\"]|\\bdate\\(\\s*20\\d\\d\\s*,', sf.code))
+        bounds = [m for m in dates if re.search('-(01-01|12-31)', m.group(0))]
+        if len(dates) >= 5 and len(bounds) * 2 < len(dates):
+            return [sf.ev(sf.line_of(dates[0].start()), 'hand-typed date list')]
+        return []
+    named = set()
+    for n in ast.walk(sf.tree):
+        if isinstance(n, (ast.Assign, ast.AnnAssign)):
+            tg = n.targets if isinstance(n, ast.Assign) else [n.target]
+            if any((re.search('(?i)holiday|early_?close|half_?day|market_?closed', target_name(t)) for t in tg)) and n.value is not None:
+                named.update((id(x) for x in ast.walk(n.value)))
+    for n in ast.walk(sf.tree):
+        if isinstance(n, (ast.List, ast.Set, ast.Tuple)):
+            elts = list(n.elts)
+        elif isinstance(n, ast.Dict):
+            if any((isinstance(k, ast.Constant) and isinstance(k.value, str) and re.fullmatch('[A-Z][A-Z.]{0,5}', k.value) for k in n.keys)):
+                continue
+            elts = [k for k in n.keys if k is not None] + list(n.values)
+        else:
+            continue
+        dates = [_date_literal(e) for e in elts]
+        dates = [d for d in dates if d]
+        bounds = [d for d in dates if d in ('01-01', '12-31')]
+        need = 2 if id(n) in named else 5
+        if len(dates) >= need and (need == 2 or len(bounds) * 2 < len(dates)):
+            return [sf.ev(n.lineno, 'hand-typed date list')]
+    return []
 
 def d_calendar_end(ctx: Ctx):
     lib = ctx.grep('exchange_calendars|pandas_market_calendars|trading_calendars|get_calendar\\(|GetCalendarRequest|markets/calendar')
     hand = []
-    live = [sf for sf in ctx.sources if not NONLIVE_RE.search(sf.rel)]
+    live = [sf for sf in ctx.sources if not NONLIVE_RE.search(sf.rel) and (not DISPLAY_FILE_RE.search(sf.rel))]
     for sf in live:
-        dates = list(re.finditer('[\'\\"]20\\d\\d-\\d\\d-\\d\\d[\'\\"]|\\bdate\\(\\s*20\\d\\d\\s*,', sf.code))
-        bounds = [m for m in dates if re.search('-(01-01|12-31)', m.group(0))]
-        if len(dates) >= 5 and len(bounds) * 2 < len(dates):
-            hand.append(sf.ev(sf.line_of(dates[0].start()), 'hand-typed date list'))
-    hand += ctx.grep('(?i)\\bholidays?\\s*=\\s*[\\[\\{\\(]|HOLIDAYS\\s*=', files=live)
+        hand += _typed_date_lists(sf)
     checks = []
     for sf, n in ctx.nodes():
         if isinstance(n, ast.Raise) and n.exc is not None:
@@ -1437,11 +1556,15 @@ def d_calendar_end(ctx: Ctx):
                 checks.append(sf.ev(n.lineno))
         if isinstance(n, ast.ClassDef) and re.search('(?i)calendar\\w*(error|exhaust)|exhaust', n.name):
             checks.append(sf.ev(n.lineno))
+    checks += ctx.grep_names('(?i)^\\w*holidays?\\w*_through$|covered_?(until|through)|calendar_?coverage|holidays?_?(valid|good)_?(until|through)')
     if checks:
         return result(PASS, checks)
     xcals = ctx.grep('\\bexchange_calendars\\b')
     if xcals and (not hand):
         return result(PASS, xcals, 'exchange_calendars raises an error for dates outside its range; make sure that error stops trading and alerts, instead of being caught and ignored.')
+    broker_cal = ctx.grep('/v\\d/calendar|/v\\d/clock|get_calendar\\(|get_clock\\(|GetCalendarRequest|markets/calendar|markets/clock|pandas_market_calendars|get_market_hours')
+    if hand and broker_cal:
+        return result(WARN, hand[:2] + broker_cal[:1], LOW_CONF + 'a hand-typed date list was found next to a broker or library calendar; check whether the list alone can decide a trading day.')
     if hand:
         return result(FAIL, hand, "A hand-typed holiday/date list with no 'calendar does not cover today' error.")
     if lib:
@@ -1794,7 +1917,7 @@ def scan_files(files: Dict[str, str], skipped: Optional[List[dict]]=None) -> dic
             if na:
                 status, evidence, note = (NA, [], na)
             elif cid in LIVE_CHECKS and ctx.no_live_orders:
-                status, evidence, note = (UNKNOWN, [], NO_LIVE_NOTE + ' Broker code is present, but no reachable order-sending call was found outside tests and research files, so this live-trading check was not judged.')
+                status, evidence, note = (UNKNOWN, [], NO_LIVE_NOTE + ' Broker code is present, but no reachable order-sending call to a real broker was found outside tests, research files and simulated or stub brokers, so this live-trading check was not judged.')
             else:
                 status, evidence, note = DETECTORS[cid](ctx)
         except Exception as e:
@@ -1803,7 +1926,7 @@ def scan_files(files: Dict[str, str], skipped: Optional[List[dict]]=None) -> dic
             status, evidence, note = (UNKNOWN, [], 'No Python source files found.')
         hint = _broker_hint(cid, ctx.brokers)
         raw = status
-        status, note, gated = gate(cid, status, evidence, note, ctx.bot_kind if sources else 'unknown')
+        status, note, gated = gate(cid, status, evidence, note, ctx.bot_kind if sources else 'unknown', ctx.order_gate if sources else '')
         checks.append({'id': cid, 'n': n, 'title': title, 'problem': PROBLEM.get(cid, title), 'severity': sev, 'status': status, 'raw_status': raw, 'gated': gated, 'label': LABEL[status], 'why': why, 'fix': fix + (' ' + hint if hint else ''), 'evidence': evidence, 'note': note, 'extra': n == 0})
     counts = {s: sum((1 for c in checks if c['status'] == s)) for s in (FAIL, WARN, PASS, UNKNOWN, NA)}
     counts['critical_fail'] = sum((1 for c in checks if c['status'] == FAIL and c['severity'] == 'critical'))
@@ -1813,6 +1936,8 @@ def scan_files(files: Dict[str, str], skipped: Optional[List[dict]]=None) -> dic
         notes.append(NON_OPTIONS_NOTE)
     if sources and ctx.no_live_orders:
         notes.append(NO_LIVE_NOTE)
+    elif sources and ctx.no_order_code:
+        notes.append(NO_ORDER_NOTE)
     if sources and ctx.nonlive_skipped:
         notes.append('%d research/backtest/replay/infrastructure file(s) were not used as evidence for the live-trading checks.' % ctx.nonlive_skipped)
     notes.append(CONFIDENCE_NOTE)
