@@ -50,11 +50,13 @@ There is also an in-browser version (your code stays on your computer): https://
 
 ## What it checks
 
-23 checks are automated: 18 of the 26 safety questions plus 5 extra checks for multi-day options. The other 8 questions can't be judged from static code and are listed for you to answer by hand. Critical checks: broker failure at startup, restart reconciliation, exit fill confirmation, empty position reads, independent flat check, half days, alerts. It is tuned for options bots (0DTE and multi-day) on Alpaca, Interactive Brokers, Tradier, Schwab, Webull, tastytrade and TradeStation, and works on other Python bots with reduced coverage.
+23 checks are automated: 18 of the 26 safety questions, plus 5 extra checks (errors swallowed silently, and 4 for options held for more than a day: expiration, early assignment, adjusted contracts, overnight reconcile). The other 8 questions can't be judged from static code and are listed for you to answer by hand. Critical checks: broker failure at startup, restart reconciliation, exit fill confirmation, empty position reads, independent flat check, half days, alerts. It is tuned for options bots (0DTE and multi-day) on Alpaca, Interactive Brokers, Tradier, Schwab, Webull, tastytrade and TradeStation, and works on other Python bots with reduced coverage.
 
 ## Limits
 
-It is a pattern scan: it can miss things and raise false alarms. Weaker matches are reported as WARN, not FAIL. A clean result is not a guarantee. Write fake-broker tests for a half day, a rejected exit and an empty positions read.
+It is a pattern scan: it can miss things and raise false alarms. Weaker matches are reported as WARN, not FAIL. A clean result is not a guarantee.
+
+On public options bots it was not tuned on, only 2 checks were right every time they reported FAIL: alerts (10 of 10) and client order IDs (14 of 14). Other FAILs were right 0% to 80% of the time, so read them as "worth checking". Method and per-check numbers: https://0dtebot.com/trading-bot-checker-accuracy Write fake-broker tests for a half day, a rejected exit and an empty positions read.
 
 Background: [we checked 10 AI-written options bots; all 10 had critical gaps](https://0dtebot.com/we-checked-10-ai-written-options-bots).
 
