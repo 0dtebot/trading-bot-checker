@@ -58,13 +58,23 @@ There is also an in-browser version (your code stays on your computer): https://
 
 ## How accurate is it?
 
-We tested it blind on public options bots it had never seen and published the results, including the weak checks: https://0dtebot.com/trading-bot-checker-accuracy . Treat a FAIL other than alerts and client order IDs as "worth checking", not as proof.
+We tuned version 1.3.0 on 30 public GitHub bots and tested it on 23 new public bots it had never seen. On those, 13 of its 16 FAIL flags were real problems (81%; the previous version: 18 of 43), critical FAIL flags were right 5 of 6 times, and it flagged 21 of 26 real gaps (as FAIL or WARN) and missed 5. The samples are small. Method, history and limits: https://0dtebot.com/trading-bot-checker-accuracy
 
 ## Limits
 
 It is a pattern scan: it can miss things and raise false alarms. Weaker matches are reported as WARN, not FAIL. A clean result is not a guarantee.
 
-On public options bots it was not tuned on, only 2 checks were right every time they reported FAIL: alerts (10 of 10) and client order IDs (14 of 14). Other FAILs were right 0% to 80% of the time, so read them as "worth checking". Method and per-check numbers: https://0dtebot.com/trading-bot-checker-accuracy Write fake-broker tests for a half day, a rejected exit and an empty positions read.
+Since 1.3.0, checks whose FAIL flags were right less than 90% of the time report WARN ("worth checking") instead of FAIL, and a folder with no real order code gets no FAIL. It has no check at all for some bug classes, for example a stop-loss sent as a limit order, bracket legs left working after a close, or duplicate close orders. Write fake-broker tests for a half day, a rejected exit and an empty positions read.
+
+## Badge
+
+Ran the checker on your bot? You can add this badge to your README:
+
+```markdown
+[![Checked by Trading Bot Checker](https://0dtebot.com/badge/checked.svg)](https://0dtebot.com/trading-bot-checker)
+```
+
+It only says that you, the owner, ran Trading Bot Checker on the code. It is not a certification or an audit, and it does not mean the bot is safe: the checker can miss problems. For dark backgrounds use `https://0dtebot.com/badge/checked-dark.svg`.
 
 Background: [we checked 10 AI-written options bots; all 10 had critical gaps](https://0dtebot.com/we-checked-10-ai-written-options-bots).
 

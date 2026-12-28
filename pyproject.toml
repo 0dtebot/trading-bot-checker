@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trading-bot-checker"
-version = "1.2.1"
+version = "1.3.0"
 description = "Offline safety scan for your own Python trading bot: finds exits that never confirm a fill, hard-coded close times that break on half days, empty position reads that 'close' positions, duplicate orders and swallowed errors."
 readme = "README.md"
 requires-python = ">=3.9"
