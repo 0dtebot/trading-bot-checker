@@ -1,0 +1,5 @@
+dist/
+build/
+*.egg-info/
+__pycache__/
+trading_bot_check_report.md
